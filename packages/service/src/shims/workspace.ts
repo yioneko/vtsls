@@ -123,23 +123,27 @@ export class WorkspaceShimService extends Disposable {
       this.delegate.logMessage(lsp.MessageType.Error, `File ${uri} not found`);
       return;
     }
-    TextDocument.update(doc, changes, version);
+    const contentChanges = changes.map((c) => {
+      if ("range" in c) {
+        const rangeOffset = doc.offsetAt(c.range.start);
+        const rangeLength = doc.offsetAt(c.range.end) - rangeOffset;
+        TextDocument.update(doc, [c], version);
+        return { rangeOffset, rangeLength, range: types.Range.of(c.range), text: c.text };
+      } else {
+        const oldTextLength = doc.getText().length;
+        const oldEnd = doc.positionAt(oldTextLength);
+        TextDocument.update(doc, [c], version);
+        return {
+          rangeOffset: 0,
+          rangeLength: oldTextLength,
+          range: new types.Range(0, 0, oldEnd.line, oldEnd.character),
+          text: c.text,
+        };
+      }
+    });
     this._onDidChangeTextDocument.fire({
       document: doc,
-      contentChanges: changes.map((c) => {
-        if ("range" in c) {
-          const rangeOffset = doc.offsetAt(c.range.start);
-          const rangeLength = doc.offsetAt(c.range.end) - rangeOffset;
-          return { rangeOffset, rangeLength, range: types.Range.of(c.range), text: c.text };
-        } else {
-          return {
-            rangeOffset: 0,
-            rangeLength: c.text.length,
-            range: new types.Range(0, 0, doc.lineCount, 0),
-            text: c.text,
-          };
-        }
-      }),
+      contentChanges,
       reason: undefined,
     });
   }
